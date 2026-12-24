@@ -1,8 +1,11 @@
 # Test harness for the filter_tracker custom integration.
 #
-# pytest-homeassistant-custom-component pins an exact Home Assistant version,
-# so this single pin decides which HA release the suite runs against. The
-# integration targets modern HA only -- there is deliberately no version matrix.
+# pytest-homeassistant is Home Assistant's own test package. Its version matches
+# the exact Home Assistant release it installs, so this single pin decides which
+# HA release the suite runs against. The integration targets modern HA only --
+# there is deliberately no version matrix.
 #
-# 0.13.357 -> homeassistant 2026.8.3 (requires Python >= 3.14.2)
-pytest-homeassistant-custom-component==0.13.357
+# The bluetooth extra is needed although this integration has no Bluetooth: the
+# package's shared fixtures patch habluetooth, which is otherwise installed
+# unpinned, and a newer release than HA expects breaks every test.
+pytest-homeassistant[bluetooth]==2026.12.3

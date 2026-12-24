@@ -50,8 +50,8 @@ async def test_name_change_updates_device(hass, hass_storage):
 
     await submit_options(hass, entry, name="Hallway Purifier")
 
-    device = dr.async_get(hass).async_get_device(
-        identifiers={(DOMAIN, entry.entry_id)}
+    device = dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, entry.entry_id), entry.entry_id
     )
     assert device is not None
     assert device.name == "Hallway Purifier"
@@ -63,8 +63,8 @@ async def test_filter_metadata_change_updates_device_model(hass, hass_storage):
 
     await submit_options(hass, entry, filter_type="MERV13", filter_size="20x25x1")
 
-    device = dr.async_get(hass).async_get_device(
-        identifiers={(DOMAIN, entry.entry_id)}
+    device = dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, entry.entry_id), entry.entry_id
     )
     assert device.model == "MERV13 (20x25x1)"
 

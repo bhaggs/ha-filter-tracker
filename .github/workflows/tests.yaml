@@ -14,7 +14,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          # pytest-homeassistant-custom-component pins an exact HA release,
+          # pytest-homeassistant pins an exact HA release,
           # which in turn sets the required Python version.
           python-version: "3.14"
 

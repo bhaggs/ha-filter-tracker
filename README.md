@@ -22,6 +22,8 @@ A Home Assistant custom integration for tracking household filters that need reg
 
 Home Assistant **2025.1.0** or later.
 
+<!-- ha-marketplace:exclude-start -->
+
 ## Installation
 
 ### HACS (Recommended)
@@ -39,6 +41,8 @@ Home Assistant **2025.1.0** or later.
 
 1. Copy the `filter_tracker` folder to your `custom_components` directory
 2. Restart Home Assistant
+
+<!-- ha-marketplace:exclude-end -->
 
 ## Configuration
 
