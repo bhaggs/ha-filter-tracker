@@ -11,7 +11,12 @@ from dataclasses import dataclass
 from datetime import date, timedelta, datetime
 import logging
 
-from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import (
+    EVENT_HOMEASSISTANT_STOP,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
 from homeassistant.core import HomeAssistant, Event, State, callback
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.event import (
@@ -55,6 +60,11 @@ _LOGGER = logging.getLogger(__name__)
 # value grows continuously rather than changing on an event, so it needs a tick
 # of its own once polling is off. Nothing is written while the entity is idle.
 USAGE_REFRESH_INTERVAL = timedelta(minutes=1)
+
+# How often a run still in progress is committed to storage. Clean shutdowns and
+# reloads commit it themselves, so this only bounds what a crash or power cut
+# can lose. Nothing is written while the entity is idle.
+USAGE_CHECKPOINT_INTERVAL = timedelta(minutes=15)
 
 
 @dataclass
@@ -131,6 +141,10 @@ class BaseFilterEntity:
         # Usage tracking state
         self._accumulated_usage_seconds: float = 0.0
         self._last_usage_changed: datetime | None = None
+        # Start of the running time not yet in _accumulated_usage_seconds.
+        # Separate from _last_usage_changed, which is shown to users as the last
+        # real change: a checkpoint moves this one and must not move that one.
+        self._usage_counted_from: datetime | None = None
         self._last_usage_sensor_state: str = "off"
         self._last_usage_active: bool = False
         self._usage_sensor_available: bool = True
@@ -229,6 +243,18 @@ class BaseFilterEntity:
                     self.hass, self._handle_usage_tick, USAGE_REFRESH_INTERVAL
                 )
             )
+            self.async_on_remove(
+                async_track_time_interval(
+                    self.hass, self._async_checkpoint_usage, USAGE_CHECKPOINT_INTERVAL
+                )
+            )
+            # Entities are not removed on shutdown, so async_will_remove_from_hass
+            # does not run. The save made here is flushed by Store's final write.
+            self.async_on_remove(
+                self.hass.bus.async_listen(
+                    EVENT_HOMEASSISTANT_STOP, self._async_checkpoint_usage
+                )
+            )
 
         # Day-based values (days remaining, life remaining, expired, the due
         # date icon) change only when the local date does.
@@ -239,14 +265,15 @@ class BaseFilterEntity:
         )
 
     async def async_will_remove_from_hass(self) -> None:
-        """Flush any debounced usage write before going away.
+        """Commit all usage so far before going away.
 
-        Usage writes are debounced, which is only safe if removal commits what
-        is pending -- otherwise a reload would quietly discard the most recent
+        That covers both a debounced write still pending and a run still in
+        progress -- otherwise a reload would quietly discard the most recent
         usage.
         """
         await super().async_will_remove_from_hass()
         if self._tracks_usage:
+            self._credit_running_time(dt_util.utcnow())
             await self._async_save_usage_data(immediate=True)
             # The issue describes this entity's view of the tracked sensor, so it
             # goes with the entity: on deletion, on a reload that drops the usage
@@ -355,6 +382,31 @@ class BaseFilterEntity:
         if self._last_usage_active:
             self.async_write_ha_state()
 
+    def _credit_running_time(self, now: datetime) -> None:
+        """Move running time up to ``now`` into the accumulated total."""
+        if self._last_usage_active and self._usage_counted_from:
+            time_delta = (now - self._usage_counted_from).total_seconds()
+            self._accumulated_usage_seconds += time_delta
+            _LOGGER.debug(
+                "Filter %s accumulated %.2f seconds (total: %.2f hours)",
+                self._name,
+                time_delta,
+                self._accumulated_usage_seconds / 3600,
+            )
+        self._usage_counted_from = now
+
+    async def _async_checkpoint_usage(self, _: datetime | Event) -> None:
+        """Save a run that is still in progress.
+
+        Usage is otherwise credited only when the entity stops running, and
+        startup discards whatever was not credited. An air conditioner left on
+        for days would lose all of it to a single restart.
+        """
+        if not self._last_usage_active:
+            return
+        self._credit_running_time(dt_util.utcnow())
+        await self._async_save_usage_data()
+
     @callback
     def _handle_install_update(self, install_datetime: datetime) -> None:
         """Handle install datetime updates from dispatcher signal.
@@ -372,6 +424,7 @@ class BaseFilterEntity:
         """Handle usage data updates from dispatcher signal."""
         self._accumulated_usage_seconds = usage_data.get("accumulated_seconds", 0.0)
         self._last_usage_changed = usage_data.get("usage_sensor_last_changed")
+        self._usage_counted_from = self._last_usage_changed
         self._last_usage_sensor_state = usage_data.get("last_sensor_state", "off")
         self._last_usage_active = usage_data.get("last_active", False)
         self.async_write_ha_state()
@@ -454,6 +507,7 @@ class BaseFilterEntity:
         self._last_usage_active = self._state_is_active(state)
         self._last_usage_sensor_state = state.state if state else STATE_UNAVAILABLE
         self._last_usage_changed = dt_util.utcnow()
+        self._usage_counted_from = self._last_usage_changed
 
         await self._async_save_usage_data()
 
@@ -505,15 +559,7 @@ class BaseFilterEntity:
             )
 
         # Credit the interval that just ended, if it was an active one.
-        if self._last_usage_active and self._last_usage_changed:
-            time_delta = (now - self._last_usage_changed).total_seconds()
-            self._accumulated_usage_seconds += time_delta
-            _LOGGER.debug(
-                "Filter %s accumulated %.2f seconds (total: %.2f hours)",
-                self._name,
-                time_delta,
-                self._accumulated_usage_seconds / 3600,
-            )
+        self._credit_running_time(now)
 
         self._usage_sensor_available = is_available
         self._last_usage_active = is_active
@@ -572,14 +618,14 @@ class BaseFilterEntity:
     @property
     def accumulated_usage_seconds(self) -> float:
         """Return accumulated usage time in seconds."""
-        # If sensor is currently active, include time since last update
+        # If sensor is currently active, include time not yet credited
         if (
             self._usage_sensor_entity_id
-            and self._last_usage_changed
+            and self._usage_counted_from
             and self._usage_sensor_available
             and self._last_usage_active
         ):
-            time_delta = (dt_util.utcnow() - self._last_usage_changed).total_seconds()
+            time_delta = (dt_util.utcnow() - self._usage_counted_from).total_seconds()
             return self._accumulated_usage_seconds + time_delta
         return self._accumulated_usage_seconds
 

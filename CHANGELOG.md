@@ -24,6 +24,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The README covers installing from the Marketplace, which replaces HACS in
   Home Assistant 2026.11. HACS installs migrate automatically. (#21)
 
+### Fixed
+
+- **Usage hours are no longer lost when Home Assistant restarts while the
+  tracked entity is running.** Hours were only saved when the entity stopped, so
+  a restart, or saving the filter's settings, discarded the whole run in
+  progress. It is now saved on shutdown and reload, and every 15 minutes while
+  running. Hours already lost cannot be recovered; correct the total with
+  `filter_tracker.set_usage_time`. (#28)
+
 ## [1.0.1] - 2026-10-20
 
 ### Added
