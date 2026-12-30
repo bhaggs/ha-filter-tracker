@@ -166,8 +166,9 @@ Notes:
 - Time is **not** counted while Home Assistant is not running: on startup the
   integration reconciles against the entity's real state, because there is no
   way to know what it did while nothing was watching
-- Usage data persists across restarts, and is saved in batches rather than on
-  every state change
+- Usage data persists across restarts, including a run still in progress when
+  Home Assistant stops. It is saved in batches rather than on every state
+  change, so a crash or power cut can lose up to about 15 minutes of runtime
 - Changing the tracked entity, or clearing it entirely, **preserves** the
   accumulated hours. Use the "Filter replaced" button or `set_usage_time` to
   reset them deliberately.

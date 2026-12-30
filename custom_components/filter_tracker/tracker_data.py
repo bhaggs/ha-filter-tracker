@@ -42,9 +42,10 @@ USAGE_STORE_KEY_LAST_ACTIVE = "last_active"
 # running and idle many times a day, and each flip used to be its own disk
 # write. Store coalesces repeated saves within this window into one.
 #
-# The exposure is bounded: Store flushes pending writes on a clean Home
-# Assistant shutdown, and the entity flushes on removal, so only an unclean
-# crash can lose anything -- at most the interval since the last commit.
+# The exposure is bounded: the entity commits a run in progress on shutdown, on
+# removal, and at regular checkpoints, and Store flushes pending writes on a
+# clean shutdown. Only a crash can lose anything -- at most the time since the
+# last checkpoint, plus this delay.
 USAGE_SAVE_DELAY_SECONDS = 30
 
 DATA_STORES = "stores"
