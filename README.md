@@ -7,9 +7,10 @@ A Home Assistant custom integration for tracking household filters that need reg
 - **Track Multiple Filters**: Add unlimited filters with different replacement schedules
 - **Flexible Scheduling**: Set lifespan in days, weeks, months, or years
 - **Runtime Tracking** (optional): Accumulate real usage hours from a fan, switch, or thermostat, so a filter is replaced on how hard it worked rather than the calendar alone
+- **Usage Limits** (optional): Make a filter due after a number of running hours, such as cleaning a mini-split filter every 250 hours
 - **Comprehensive Entity Support**:
   - 5 sensors per filter (last replaced, due date, days remaining, life remaining, filter type)
-  - A 6th usage-time sensor when runtime tracking is enabled
+  - A 6th usage-time sensor when runtime tracking is enabled, and a 7th for the hours remaining when a usage limit is set
   - Binary sensor for expired status
   - Button to mark filter as replaced
   - Unified calendar showing all filter due dates
@@ -74,6 +75,7 @@ Only stable releases are offered by default. To try betas, go to **Settings** > 
    - **Filter Size** (optional): Physical dimensions (e.g., "16x25x1", "20x20x1")
    - **Manufacturer** (optional): Filter manufacturer
    - **Usage Sensor** (optional): An entity whose runtime should be tracked — see [Runtime Tracking](#runtime-tracking)
+   - **Usage Limit** (optional): Running hours after which the filter is due — see [Usage Limits](#usage-limits)
 
 ### Editing a Filter
 
@@ -81,7 +83,7 @@ Only stable releases are offered by default. To try betas, go to **Settings** > 
 2. Find the Filter Tracker integration
 3. Click on a specific filter entry
 4. Click "Configure"
-5. Update any settings (install date, name, lifespan, filter type, filter size, manufacturer, usage sensor)
+5. Update any settings (install date, name, lifespan, filter type, filter size, manufacturer, usage sensor, usage limit)
    - The install date picker is pre-filled with the current value. Leave it alone unless you are correcting it — saving the form with the date unchanged will not alter it.
    - You can also update the install date with the "Filter replaced" button or the `filter_tracker.set_filter_replaced` service.
 
@@ -108,6 +110,7 @@ For each filter, the following entities are created:
 2. **Filter Replacement Due Date** (`sensor.<name>_filter_replacement_due_date`)
    - Type: Timestamp sensor
    - Shows the date when filter replacement is due
+   - With a usage limit, this moves to the day the limit was reached, if that comes first
    - Device class: `timestamp`
 
 3. **Filter Life Days Remaining** (`sensor.<name>_filter_life_days_remaining`)
@@ -119,6 +122,7 @@ For each filter, the following entities are created:
    - Type: Sensor (%)
    - Shows percentage of filter life remaining (0-100%)
    - Useful for visual indicators and progress bars
+   - With a usage limit, this is the lower of the calendar life and the hours left
 
 5. **Filter Type** (`sensor.<name>_filter_type`)
    - Type: Diagnostic sensor
@@ -128,6 +132,7 @@ For each filter, the following entities are created:
      - `filter_size`: Physical dimensions (if specified)
      - `manufacturer`: Manufacturer name
      - `usage_sensor`, `usage_sensor_available`: present only when runtime tracking is configured
+     - `usage_limit_hours`: present only when a usage limit is set
 
 6. **Usage Time** (`sensor.<name>_usage_time`) — **only when a usage sensor is configured**
    - Type: Duration sensor (hours)
@@ -142,11 +147,16 @@ For each filter, the following entities are created:
      - `usage_sensor_last_changed`: When the tracked entity last changed running state
      - `accumulated_seconds`: Total accumulated usage in seconds
 
+7. **Usage Hours Remaining** (`sensor.<name>_usage_hours_remaining`) — **only when a usage limit is set**
+   - Type: Duration sensor (hours)
+   - Shows the running hours left before the limit
+   - Returns 0 once the limit is reached
+
 ### Binary Sensor
 
 **Filter Expired** (`binary_sensor.<name>_filter_expired`)
 - Device class: `problem`
-- "On" when the filter is past its due date
+- "On" when the filter is past its due date, or has reached its usage limit
 
 ### Button
 
@@ -201,9 +211,36 @@ Notes:
   **Configure** screen. The check waits until Home Assistant has finished
   starting, so an entity whose integration loads late isn't reported.
 
+## Usage Limits
+
+Some filters are rated in running hours rather than months. Set a **Usage
+Limit** next to the usage sensor, and the filter is due after that many hours or
+at the end of its lifespan, **whichever comes first**.
+
+For a mini-split filter that needs cleaning every 250 hours:
+
+- **Usage Sensor**: the mini-split's climate entity
+- **Usage Limit**: 250
+- **Lifespan**: a long backstop, such as 1 year. It still catches a filter whose
+  usage sensor stops reporting
+
+After cleaning, press **Filter replaced** to restart the hours and the date. To
+also track when the filter needs replacing, add a second filter with the same
+usage sensor and its own limit.
+
+Notes:
+
+- When the limit is reached, the filter expires within a minute, and that day
+  becomes its due date and calendar event
+- Before then, the due date and days remaining follow the calendar alone. They
+  don't predict when the hours will run out, so days remaining can drop straight
+  to 0. For an early warning, use Usage Hours Remaining or Filter Life Remaining
+- Raising the limit, or lowering the hours with `set_usage_time`, takes back an
+  expiry that came from the hours
+
 ## Long-Term Statistics
 
-Usage time, filter life remaining, and days remaining are recorded as long-term
+Usage time, usage hours remaining, filter life remaining, and days remaining are recorded as long-term
 statistics, so they can be graphed over months rather than only the few days
 normal history retains.
 
@@ -301,20 +338,22 @@ automation:
           message: "Furnace filter needs replacement in {{ states('sensor.furnace_filter_filter_life_days_remaining') }} days"
 ```
 
-### Notify After a Number of Runtime Hours
+### Warning When Few Running Hours Are Left
+
+For a filter with a [usage limit](#usage-limits):
 
 ```yaml
 automation:
-  - alias: "Furnace filter has run 300 hours"
+  - alias: "Mini-split filter is almost due for cleaning"
     trigger:
       - platform: numeric_state
-        entity_id: sensor.furnace_filter_usage_time
-        above: 300
+        entity_id: sensor.mini_split_filter_usage_hours_remaining
+        below: 20
     action:
       - service: notify.mobile_app
         data:
-          title: "Filter Replacement Due"
-          message: "The furnace filter has run for 300 hours."
+          title: "Filter Cleaning Soon"
+          message: "The mini-split filter has {{ states('sensor.mini_split_filter_usage_hours_remaining') }} running hours left."
 ```
 
 ### Create a Filter Maintenance Dashboard

@@ -64,6 +64,15 @@ SENSOR_DEFINITIONS = {
         # state class that understands a counter restarting.
         state_class=SensorStateClass.TOTAL_INCREASING,
     ),
+    "usage_hours_remaining": FilterEntityMeta(
+        key="usage_hours_remaining",
+        name="Usage hours remaining",
+        icon="mdi:timer-sand",
+        device_class=SensorDeviceClass.DURATION,
+        unit="h",
+        category=None,
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
 }
 
 
@@ -86,12 +95,19 @@ async def async_setup_entry(
 
     # Only tracked filters get a usage sensor; adding or removing one reloads
     # the entry, so this list is rebuilt with the new configuration.
-    if config_entry.runtime_data.usage is not None:
+    usage = config_entry.runtime_data.usage
+    if usage is not None:
         sensors.append(
             FilterUsageTimeSensor(
                 hass, config_entry, SENSOR_DEFINITIONS["usage_time"]
             )
         )
+        if usage.limit_hours is not None:
+            sensors.append(
+                FilterUsageHoursRemainingSensor(
+                    hass, config_entry, SENSOR_DEFINITIONS["usage_hours_remaining"]
+                )
+            )
 
     async_add_entities(sensors)
 
@@ -136,15 +152,25 @@ class FilterLifeRemainingPercentageSensor(BaseFilterEntity, SensorEntity):
 
     @property
     def native_value(self):
-        """Return the percentage of filter life remaining."""
+        """Return the percentage of filter life remaining.
+
+        With a usage limit there are two lives to run down, and the filter is
+        only as good as the shorter one.
+        """
         if self._lifespan_days <= 0:
             return 0
 
         today = dt_util.now().date()
         elapsed_days = (today - self._install_datetime.date()).days
         remaining = max(0, self._lifespan_days - elapsed_days)
+        fraction = remaining / self._lifespan_days
 
-        return min(100, round((remaining / self._lifespan_days) * 100))
+        if self._usage is not None and self._usage.limit_hours is not None:
+            fraction = min(
+                fraction, self._usage.hours_remaining / self._usage.limit_hours
+            )
+
+        return min(100, round(fraction * 100))
 
     @property
     def icon(self):
@@ -178,6 +204,8 @@ class FilterTypeSensor(BaseFilterEntity, SensorEntity):
             attributes["usage_sensor_available"] = self._usage.available
             if not self._usage.available:
                 attributes["usage_tracking_status"] = "paused - sensor unavailable"
+            if self._usage.limit_hours is not None:
+                attributes["usage_limit_hours"] = self._usage.limit_hours
 
         return attributes
 
@@ -206,3 +234,12 @@ class FilterUsageTimeSensor(BaseFilterEntity, SensorEntity):
             else None,
             "accumulated_seconds": round(self._usage.seconds, 2),
         }
+
+
+class FilterUsageHoursRemainingSensor(BaseFilterEntity, SensorEntity):
+    """Running hours left before the filter reaches its usage limit."""
+
+    @property
+    def native_value(self):
+        """Return the hours left, zero once the limit is reached."""
+        return round(self._usage.hours_remaining, 2)

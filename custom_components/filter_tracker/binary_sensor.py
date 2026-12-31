@@ -1,7 +1,7 @@
 """Binary sensor platform for Filter Tracker integration.
 
 Provides a 'problem' device class binary sensor that indicates when a filter
-has expired based on its installation date and lifespan.
+has expired, by its calendar lifespan or by its usage limit.
 """
 
 from homeassistant.components.binary_sensor import (
@@ -45,5 +45,5 @@ class FilterExpiredBinarySensor(BaseFilterEntity, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool:
-        """Return true if the filter is past its due date."""
+        """Return true from the due date on, including when the usage limit set it."""
         return dt_util.now().date() >= self.due_date
