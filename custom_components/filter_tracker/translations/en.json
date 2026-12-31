@@ -11,15 +11,20 @@
           "filter_type": "Filter type",
           "filter_size": "Filter size (optional)",
           "manufacturer": "Manufacturer (optional)",
-          "usage_sensor": "Usage sensor (optional)"
+          "usage_sensor": "Usage sensor (optional)",
+          "usage_limit_hours": "Usage limit (optional)"
         },
         "data_description": {
           "name": "Friendly name (e.g., Bedroom air purifier)",
           "filter_type": "Type of filter (e.g., HEPA, MERV11, Carbon)",
           "filter_size": "Physical dimensions (e.g., 16x25x1, 20x20x1)",
-          "usage_sensor": "Entity to track usage time (binary sensor, switch, fan, climate, etc.)"
+          "usage_sensor": "Entity to track usage time (binary sensor, switch, fan, climate, etc.)",
+          "usage_limit_hours": "The filter is due after this many hours of use or at the end of its lifespan, whichever comes first. Needs a usage sensor."
         }
       }
+    },
+    "error": {
+      "usage_limit_needs_sensor": "Choose a usage sensor to count these hours, or clear the usage limit."
     }
   },
   "options": {
@@ -33,16 +38,21 @@
           "filter_type": "Filter type",
           "filter_size": "Filter size (optional)",
           "manufacturer": "Manufacturer (optional)",
-          "usage_sensor": "Usage sensor (optional)"
+          "usage_sensor": "Usage sensor (optional)",
+          "usage_limit_hours": "Usage limit (optional)"
         },
         "data_description": {
           "name": "Friendly name (e.g., Bedroom air purifier)",
           "install_date": "When the filter was last replaced. Leave unchanged unless you are correcting it.",
           "filter_type": "Type of filter (e.g., HEPA, MERV11, Carbon)",
           "filter_size": "Physical dimensions (e.g., 16x25x1, 20x20x1)",
-          "usage_sensor": "Entity to track usage time (binary sensor, switch, fan, climate, etc.)"
+          "usage_sensor": "Entity to track usage time (binary sensor, switch, fan, climate, etc.)",
+          "usage_limit_hours": "The filter is due after this many hours of use or at the end of its lifespan, whichever comes first. Needs a usage sensor."
         }
       }
+    },
+    "error": {
+      "usage_limit_needs_sensor": "Choose a usage sensor to count these hours, or clear the usage limit."
     }
   },
   "services": {

@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   entity returns or the filter is pointed at another sensor. (#22)
 - Renaming a usage sensor's entity ID no longer breaks tracking: the filter
   follows the new ID and keeps its hours. (#22)
+- **Filters can be due after a number of running hours.** Set the new optional
+  **Usage limit** next to the usage sensor, such as 250 hours for cleaning a
+  mini-split filter. The filter is due at the limit or at the end of its
+  lifespan, whichever comes first, and the expired, life remaining, due date,
+  days remaining and calendar entities all follow. A new Usage hours remaining
+  sensor counts down to it. Filters without a limit are unchanged. (#28)
 
 ### Changed
 

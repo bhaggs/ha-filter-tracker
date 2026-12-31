@@ -9,6 +9,8 @@ CONF_FILTER_TYPE = "filter_type"
 CONF_FILTER_SIZE = "filter_size"
 CONF_MANUFACTURER = "manufacturer"
 CONF_USAGE_SENSOR = "usage_sensor"
+# Running hours after which the filter is due, whatever the calendar says.
+CONF_USAGE_LIMIT = "usage_limit_hours"
 
 # Legacy key: the config flow parked the chosen install date in a temp store
 # keyed by flow_id, because entry_id did not exist yet. Setup migrates and

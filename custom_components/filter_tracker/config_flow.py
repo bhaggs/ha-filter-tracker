@@ -17,6 +17,7 @@ from .const import (
     CONF_FILTER_TYPE,
     CONF_FILTER_SIZE,
     CONF_MANUFACTURER,
+    CONF_USAGE_LIMIT,
     CONF_USAGE_SENSOR,
     CONF_TEMP_STORAGE_KEY,
     LIFESPAN_UNIT_FACTORS,
@@ -25,6 +26,18 @@ from .tracker_data import InstallDatetimeUnavailable, async_save_install_datetim
 from .utils import async_get_install_datetime, async_set_install_datetime
 
 _LOGGER = logging.getLogger(__name__)
+
+
+USAGE_LIMIT_SELECTOR = selector(
+    {"number": {"min": 1, "step": 1, "mode": "box", "unit_of_measurement": "h"}}
+)
+
+
+def _validate_usage_limit(user_input: dict) -> dict[str, str]:
+    """Return form errors: hours can only be counted with a usage sensor."""
+    if user_input.get(CONF_USAGE_LIMIT) and not user_input.get(CONF_USAGE_SENSOR):
+        return {CONF_USAGE_LIMIT: "usage_limit_needs_sensor"}
+    return {}
 
 
 def _build_unit_options() -> list[dict[str, str]]:
@@ -115,6 +128,13 @@ def _build_schema(
         schema_dict[vol.Optional(CONF_USAGE_SENSOR, description={"suggested_value": usage_sensor_default})] = selector({
             "entity": {"domain": ["binary_sensor", "input_boolean", "switch", "fan", "climate"]}
         })
+        # A suggested value rather than a default, so the field can be cleared.
+        schema_dict[
+            vol.Optional(
+                CONF_USAGE_LIMIT,
+                description={"suggested_value": existing_data.get(CONF_USAGE_LIMIT)},
+            )
+        ] = USAGE_LIMIT_SELECTOR
     else:
         # Initial setup - name and lifespan are required
         schema_dict[vol.Required(CONF_NAME)] = str
@@ -138,6 +158,7 @@ def _build_schema(
         schema_dict[vol.Optional(CONF_USAGE_SENSOR)] = selector({
             "entity": {"domain": ["binary_sensor", "input_boolean", "switch", "fan", "climate"]}
         })
+        schema_dict[vol.Optional(CONF_USAGE_LIMIT)] = USAGE_LIMIT_SELECTOR
 
     return vol.Schema(schema_dict)
 
@@ -155,6 +176,15 @@ class FilterTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         schema = _build_schema(include_install_date=True)
 
         if user_input is not None:
+            if errors := _validate_usage_limit(user_input):
+                return self.async_show_form(
+                    step_id="user",
+                    data_schema=self.add_suggested_values_to_schema(
+                        schema, user_input
+                    ),
+                    errors=errors,
+                )
+
             install_date = datetime.strptime(user_input[CONF_INSTALL_DATE], "%Y-%m-%d").date()
             install_dt = dt_util.start_of_local_day(install_date)
 
@@ -205,6 +235,19 @@ class FilterTrackerOptionsFlow(config_entries.OptionsFlow):
             )
             current_install = None
 
+        if user_input is not None and (errors := _validate_usage_limit(user_input)):
+            # Show what was entered. The usage sensor is known to be empty, so
+            # it must not fall back to the stored one.
+            schema = _build_schema(
+                existing_data={**self.config_entry.data, CONF_USAGE_SENSOR: None},
+                install_date=current_install.date() if current_install else None,
+            )
+            return self.async_show_form(
+                step_id="init",
+                data_schema=self.add_suggested_values_to_schema(schema, user_input),
+                errors=errors,
+            )
+
         if user_input is not None:
             submitted_date = user_input.pop(CONF_INSTALL_DATE, None)
             if submitted_date is not None:
@@ -220,15 +263,15 @@ class FilterTrackerOptionsFlow(config_entries.OptionsFlow):
                 user_input.pop(CONF_LIFESPAN_AMOUNT, None)
                 user_input.pop(CONF_LIFESPAN_UNIT, None)
             
-            # Normalize empty string to None for usage_sensor (entity selector sends "" when cleared)
-            if CONF_USAGE_SENSOR not in user_input:
-                user_input[CONF_USAGE_SENSOR] = None
+            # A cleared optional field is left out of the submission entirely.
+            for key in (CONF_USAGE_SENSOR, CONF_USAGE_LIMIT):
+                user_input.setdefault(key, None)
 
             # Merge new values with existing data
             updated_data = {**self.config_entry.data}
 
             # Update each field if provided (allow empty strings to clear optional fields)
-            for key in [CONF_NAME, CONF_LIFESPAN_DAYS, CONF_FILTER_TYPE, CONF_FILTER_SIZE, CONF_MANUFACTURER, CONF_USAGE_SENSOR]:
+            for key in [CONF_NAME, CONF_LIFESPAN_DAYS, CONF_FILTER_TYPE, CONF_FILTER_SIZE, CONF_MANUFACTURER, CONF_USAGE_SENSOR, CONF_USAGE_LIMIT]:
                 if key in user_input:
                     updated_data[key] = user_input[key]
 

@@ -36,6 +36,10 @@ USAGE_STORE_KEY_LAST_STATE = "last_sensor_state"
 # returns None when it is absent. A version bump without an async_migrate_func would make
 # Store read the whole file as empty and lose the user's accumulated hours.
 USAGE_STORE_KEY_LAST_ACTIVE = "last_active"
+# When the hours reached the filter's usage limit, or None. Persisted because
+# that day becomes the due date, which must not move on every restart. Additive
+# too: absent means not reached.
+USAGE_STORE_KEY_LIMIT_REACHED = "limit_reached_at"
 
 # How long usage writes are debounced. A tracked fan or furnace flips between
 # running and idle many times a day, and each flip used to be its own disk
@@ -166,6 +170,16 @@ async def async_save_install_datetime(
     return utc_value
 
 
+def _parse_utc(raw: Any) -> datetime | None:
+    """Parse a stored datetime string, or return None if it isn't one."""
+    parsed = dt_util.parse_datetime(raw) if isinstance(raw, str) else None
+    if parsed is None:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt_util.get_default_time_zone())
+    return dt_util.as_utc(parsed)
+
+
 async def async_load_usage_data(hass, entry_id: str) -> dict[str, Any] | None:
     """Load the stored usage tracking data for an entry.
 
@@ -187,11 +201,11 @@ async def async_load_usage_data(hass, entry_id: str) -> dict[str, Any] | None:
             USAGE_STORE_KEY_LAST_CHANGED: None,
             USAGE_STORE_KEY_LAST_STATE: "off",
             USAGE_STORE_KEY_LAST_ACTIVE: False,
+            USAGE_STORE_KEY_LIMIT_REACHED: None,
         }
 
     # Validate and parse
     accumulated_seconds = data.get(USAGE_STORE_KEY_SECONDS, 0.0)
-    last_changed_str = data.get(USAGE_STORE_KEY_LAST_CHANGED)
     last_state = data.get(USAGE_STORE_KEY_LAST_STATE, "off")
 
     # None means "written before this key existed". Absence is not the same as False here.
@@ -199,19 +213,16 @@ async def async_load_usage_data(hass, entry_id: str) -> dict[str, Any] | None:
     if not isinstance(last_active, bool):
         last_active = None
 
-    last_changed = None
-    if last_changed_str:
-        parsed = dt_util.parse_datetime(last_changed_str)
-        if parsed:
-            if parsed.tzinfo is None:
-                parsed = parsed.replace(tzinfo=dt_util.get_default_time_zone())
-            last_changed = dt_util.as_utc(parsed)
-
     return {
         USAGE_STORE_KEY_SECONDS: float(accumulated_seconds),
-        USAGE_STORE_KEY_LAST_CHANGED: last_changed,
+        USAGE_STORE_KEY_LAST_CHANGED: _parse_utc(
+            data.get(USAGE_STORE_KEY_LAST_CHANGED)
+        ),
         USAGE_STORE_KEY_LAST_STATE: last_state,
         USAGE_STORE_KEY_LAST_ACTIVE: last_active,
+        USAGE_STORE_KEY_LIMIT_REACHED: _parse_utc(
+            data.get(USAGE_STORE_KEY_LIMIT_REACHED)
+        ),
     }
 
 
@@ -223,6 +234,7 @@ async def async_save_usage_data(
     last_state: str,
     last_active: bool = False,
     delay: float = 0,
+    limit_reached_at: datetime | None = None,
 ) -> None:
     """Persist the usage tracking data.
 
@@ -237,6 +249,9 @@ async def async_save_usage_data(
         USAGE_STORE_KEY_SECONDS: accumulated_seconds,
         USAGE_STORE_KEY_LAST_STATE: last_state,
         USAGE_STORE_KEY_LAST_ACTIVE: last_active,
+        USAGE_STORE_KEY_LIMIT_REACHED: limit_reached_at.isoformat()
+        if limit_reached_at
+        else None,
     }
 
     if last_changed:
