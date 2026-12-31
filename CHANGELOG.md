@@ -21,8 +21,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Renaming a Filter Tracker entity's ID on Home Assistant 2026.11 or newer now
   updates it in place instead of removing and re-adding it. (#21)
-- The README covers installing from the Marketplace, which replaces HACS in
-  Home Assistant 2026.11. HACS installs migrate automatically. (#21)
 
 ### Fixed
 
