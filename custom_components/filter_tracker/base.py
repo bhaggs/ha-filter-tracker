@@ -9,7 +9,7 @@ config entry, which rebuilds every entity from the new configuration.
 """
 
 from dataclasses import dataclass
-from datetime import date, timedelta, datetime
+from datetime import date, datetime
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_change
@@ -90,6 +90,7 @@ class BaseFilterEntity:
 
         self.hass = hass
         self._entry_id = config_entry.entry_id
+        self._runtime_data = config_entry.runtime_data
         self._install_datetime = config_entry.runtime_data.install_datetime
         self._name = data[CONF_NAME]
         self._lifespan_days = data.get(CONF_LIFESPAN_DAYS, 0)
@@ -216,5 +217,5 @@ class BaseFilterEntity:
 
     @property
     def due_date(self) -> date:
-        """Calculate and return the filter replacement due date."""
-        return self._install_datetime.date() + timedelta(days=self._lifespan_days)
+        """Return the day the filter is due, by calendar or by usage limit."""
+        return self._runtime_data.due_date(self._lifespan_days)

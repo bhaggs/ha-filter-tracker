@@ -37,12 +37,11 @@ def _iter_filter_due_dates(hass: HomeAssistant):
         if runtime_data is None:
             continue
 
-        install_datetime = runtime_data.install_datetime
         lifespan_days = config_entry.data.get(CONF_LIFESPAN_DAYS)
-        if install_datetime is None or lifespan_days is None:
+        if runtime_data.install_datetime is None or lifespan_days is None:
             continue
 
-        yield install_datetime.date() + timedelta(days=lifespan_days), config_entry
+        yield runtime_data.due_date(lifespan_days), config_entry
 
 
 async def async_setup_entry(

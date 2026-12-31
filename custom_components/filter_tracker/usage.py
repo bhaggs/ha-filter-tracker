@@ -33,6 +33,7 @@ from .const import (
     CLIMATE_ACTIVE_ACTIONS,
     CLIMATE_ACTIVE_STATES,
     CONF_NAME,
+    CONF_USAGE_LIMIT,
     CONF_USAGE_SENSOR,
     DOMAIN,
     ISSUE_MISSING_USAGE_SENSOR,
@@ -75,6 +76,11 @@ class UsageTracker:
         self._name: str = entry.data[CONF_NAME]
         self.entity_id: str = entry.data[CONF_USAGE_SENSOR]
 
+        # Running hours after which the filter is due; None for no limit.
+        self.limit_hours: float | None = entry.data.get(CONF_USAGE_LIMIT)
+        # When the hours reached the limit, or None while they are below it.
+        self.limit_reached_at: datetime | None = None
+
         self._accumulated_seconds: float = 0.0
         # Start of the running time not yet in _accumulated_seconds. Separate
         # from last_changed, which is shown to users as the last real change: a
@@ -104,6 +110,13 @@ class UsageTracker:
         """Running time so far in hours."""
         return self.seconds / 3600
 
+    @property
+    def hours_remaining(self) -> float | None:
+        """Running time left before the limit, or None without one."""
+        if self.limit_hours is None:
+            return None
+        return max(0.0, self.limit_hours - self.hours)
+
     async def async_start(self) -> None:
         """Load the stored hours and start following the tracked entity."""
         usage_data = await async_load_usage_data(self.hass, self._entry_id)
@@ -113,6 +126,7 @@ class UsageTracker:
                 f"Could not read stored usage hours for {self._entry_id}"
             )
         self._accumulated_seconds = usage_data["accumulated_seconds"]
+        self.limit_reached_at = usage_data["limit_reached_at"]
 
         self._unsubscribe.append(
             async_track_state_change_event(
@@ -131,7 +145,7 @@ class UsageTracker:
             ),
             async_at_started(self.hass, self._async_check_sensor_exists),
             async_track_time_interval(
-                self.hass, self._handle_tick, USAGE_REFRESH_INTERVAL
+                self.hass, self._async_handle_tick, USAGE_REFRESH_INTERVAL
             ),
             async_track_time_interval(
                 self.hass, self._async_checkpoint, USAGE_CHECKPOINT_INTERVAL
@@ -165,6 +179,7 @@ class UsageTracker:
         """Replace the total. A run in progress keeps counting on top of it."""
         self._accumulated_seconds = seconds
         self._counted_from = dt_util.utcnow()
+        self._update_limit_reached()
         await self._async_save(immediate=True)
         self._notify()
 
@@ -192,6 +207,14 @@ class UsageTracker:
 
         # binary_sensor, switch, fan, input_boolean
         return state.state == STATE_ON
+
+    def _update_limit_reached(self) -> bool:
+        """Record or clear reaching the limit. Returns whether that changed."""
+        reached = self.limit_hours is not None and self.hours >= self.limit_hours
+        if reached == (self.limit_reached_at is not None):
+            return False
+        self.limit_reached_at = dt_util.utcnow() if reached else None
+        return True
 
     def _credit_running_time(self, now: datetime) -> None:
         """Move running time up to ``now`` into the accumulated total."""
@@ -226,6 +249,8 @@ class UsageTracker:
         self.active = self._state_is_active(state)
         self.sensor_state = state.state if state else STATE_UNAVAILABLE
         self.last_changed = self._counted_from = dt_util.utcnow()
+        # The limit may have been added, changed or removed since the last run.
+        self._update_limit_reached()
 
         await self._async_save()
 
@@ -280,15 +305,19 @@ class UsageTracker:
         self.active = is_active
         self.sensor_state = new_state.state
         self.last_changed = now
+        self._update_limit_reached()
 
         await self._async_save()
         self._notify()
 
-    @callback
-    def _handle_tick(self, _: datetime) -> None:
+    async def _async_handle_tick(self, _: datetime) -> None:
         """Refresh the entities while the tracked entity is running."""
-        if self.active:
-            self._notify()
+        if not self.active:
+            return
+        if self._update_limit_reached():
+            self._credit_running_time(dt_util.utcnow())
+            await self._async_save()
+        self._notify()
 
     async def _async_checkpoint(self, _: datetime | Event) -> None:
         """Save a run that is still in progress.
@@ -316,6 +345,7 @@ class UsageTracker:
             self.sensor_state,
             self.active,
             delay=0 if immediate else USAGE_SAVE_DELAY_SECONDS,
+            limit_reached_at=self.limit_reached_at,
         )
 
     @callback
