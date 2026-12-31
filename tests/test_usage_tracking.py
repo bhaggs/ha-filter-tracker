@@ -178,12 +178,12 @@ async def test_only_one_entity_writes_usage_data(hass, hass_storage):
     await submit_options(hass, entry, usage_sensor="fan.other")
 
     with patch(
-        "custom_components.filter_tracker.base.async_save_usage_data"
+        "custom_components.filter_tracker.usage.async_save_usage_data"
     ) as save:
         hass.states.async_set("fan.other", "on")
         await hass.async_block_till_done()
 
     assert save.call_count == 1, (
-        f"{save.call_count} entities wrote the usage store for one state change; "
-        "expected exactly the usage-time sensor"
+        f"{save.call_count} writes to the usage store for one state change; "
+        "expected exactly one, from the filter's usage tracker"
     )

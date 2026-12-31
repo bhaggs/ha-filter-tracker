@@ -13,6 +13,10 @@ set_filter_replaced:
     replacement_datetime:
       selector:
         datetime:
+    reset_usage:
+      default: true
+      selector:
+        boolean:
 
 set_usage_time:
   fields:

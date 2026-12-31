@@ -102,7 +102,7 @@ async def test_idle_entity_is_not_checkpointed(hass, hass_storage, freezer):
     await setup_fixture(
         hass, hass_storage, "climate_filter", initial_states={CLIMATE: "off"}
     )
-    with patch("custom_components.filter_tracker.base.async_save_usage_data") as save:
+    with patch("custom_components.filter_tracker.usage.async_save_usage_data") as save:
         await _advance(hass, freezer, hours=1)
         hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
         await hass.async_block_till_done()

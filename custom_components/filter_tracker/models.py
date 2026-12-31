@@ -7,6 +7,8 @@ from datetime import datetime
 
 from homeassistant.config_entries import ConfigEntry
 
+from .usage import UsageTracker
+
 
 @dataclass
 class FilterTrackerData:
@@ -19,6 +21,8 @@ class FilterTrackerData:
     """
 
     install_datetime: datetime
+    # Present only when the filter has a usage sensor.
+    usage: UsageTracker | None = None
 
 
 type FilterTrackerConfigEntry = ConfigEntry[FilterTrackerData]

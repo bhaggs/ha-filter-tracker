@@ -4,12 +4,9 @@ from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_USAGE_SENSOR, get_usage_update_signal
-from .tracker_data import async_reset_usage_data
 from .utils import async_set_install_datetime
 from .base import BaseFilterEntity, FilterEntityMeta
 
@@ -60,16 +57,5 @@ class FilterResetInstallDateButton(BaseFilterEntity, ButtonEntity):
             dt_util.utcnow(),
         )
 
-        # Reset usage time if usage sensor is configured
-        if self._config_entry.data.get(CONF_USAGE_SENSOR):
-            await async_reset_usage_data(self.hass, self._config_entry.entry_id)
-            async_dispatcher_send(
-                self.hass,
-                get_usage_update_signal(self._config_entry.entry_id),
-                {
-                    "accumulated_seconds": 0.0,
-                    "usage_sensor_last_changed": None,
-                    "last_sensor_state": "off",
-                    "last_active": False,
-                },
-            )
+        if self._usage is not None:
+            await self._usage.async_set_seconds(0)
