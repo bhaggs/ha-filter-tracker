@@ -111,7 +111,9 @@ awk -v h="## [$SECTION]" '
 ```
 
 - If people upgrading need to do something (a breaking change, data to check, a
-  raised minimum), open with a short blockquote saying what.
+  raised minimum), open with a one-sentence blockquote that says who is affected
+  and points to the entry. The explanation and what to do belong in the entry,
+  in `CHANGELOG.md` too.
 - End with `**Full changelog:**` and the compare link from the latest stable tag
   to `v$V`.
 - No `@`-mentions anywhere.
@@ -131,16 +133,15 @@ git tag -a "v$V" "$MERGE" -m "v$V"
 git push origin "v$V"
 ```
 
-The version printed must be `$V` before you tag. If the session can't push tags,
-create the same annotated tag through the API:
+The version printed must be `$V` before you tag.
 
-```sh
-TAG=$(gh api "$R/git/tags" -f tag="v$V" -f message="v$V" \
-  -f object="$MERGE" -f type=commit --jq .sha)
-gh api "$R/git/refs" -f ref="refs/tags/v$V" -f sha="$TAG"
-```
+Cloud sessions can't create tags: the push fails with a 403, and so does the
+tags API. Don't look for a way around it. Use the release form in step 6
+instead, which creates the tag when the maintainer publishes.
 
 ## 6. Publish
+
+### With the tag pushed
 
 Check that the tag is on GitHub first. Without it, the release call would
 create its own tag from whatever `main` is at that moment.
@@ -162,6 +163,23 @@ For a stable release:
 gh api "$R/releases" -f tag_name="v$V" -f name="v$V" -F body=@<notes> \
   -F prerelease=false -f make_latest=true
 ```
+
+### From a cloud session
+
+Give the maintainer a link that opens GitHub's release form already filled in.
+Use `PRE=1` for a beta and `PRE=0` for a stable release:
+
+```sh
+jq -rn --arg tag "v$V" --arg target "$MERGE" --arg pre "$PRE" --rawfile body <notes> \
+  '"https://github.com/bhaggs/ha-filter-tracker/releases/new?tag=\($tag)&target=\($target)&title=\($tag)&prerelease=\($pre)&body=\($body | @uri)"'
+```
+
+If the link is over about 8,000 characters, leave out `&body=...` and send the
+notes as a file to paste in.
+
+Ask them to check the tag, the target commit and the pre-release box, then press
+**Publish release** and say when it's done. The release isn't out until they
+have, so don't report it as published. Then go on to step 7.
 
 ## 7. Check what was published
 
