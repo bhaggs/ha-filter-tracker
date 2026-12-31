@@ -33,8 +33,7 @@ USAGE_STORE_KEY_LAST_STATE = "last_sensor_state"
 # "running" comes from the hvac_action attribute rather than the state.
 #
 # Added without a store version bump: it is a purely additive key, and loading
-# returns None when it is absent so the caller can fall back to the old
-# state-string rule. A version bump without an async_migrate_func would make
+# returns None when it is absent. A version bump without an async_migrate_func would make
 # Store read the whole file as empty and lose the user's accumulated hours.
 USAGE_STORE_KEY_LAST_ACTIVE = "last_active"
 
@@ -42,8 +41,8 @@ USAGE_STORE_KEY_LAST_ACTIVE = "last_active"
 # running and idle many times a day, and each flip used to be its own disk
 # write. Store coalesces repeated saves within this window into one.
 #
-# The exposure is bounded: the entity commits a run in progress on shutdown, on
-# removal, and at regular checkpoints, and Store flushes pending writes on a
+# The exposure is bounded: a run in progress is committed on shutdown, on
+# reload, and at regular checkpoints, and Store flushes pending writes on a
 # clean shutdown. Only a crash can lose anything -- at most the time since the
 # last checkpoint, plus this delay.
 USAGE_SAVE_DELAY_SECONDS = 30
@@ -168,7 +167,11 @@ async def async_save_install_datetime(
 
 
 async def async_load_usage_data(hass, entry_id: str) -> dict[str, Any] | None:
-    """Load the stored usage tracking data for an entry."""
+    """Load the stored usage tracking data for an entry.
+
+    Returns defaults when nothing has been stored yet, and None when the store
+    exists but could not be read.
+    """
 
     store = _get_usage_store(hass, entry_id)
     try:
@@ -191,8 +194,7 @@ async def async_load_usage_data(hass, entry_id: str) -> dict[str, Any] | None:
     last_changed_str = data.get(USAGE_STORE_KEY_LAST_CHANGED)
     last_state = data.get(USAGE_STORE_KEY_LAST_STATE, "off")
 
-    # None means "written before this key existed"; the caller derives it from
-    # last_state instead. Absence is not the same as False here.
+    # None means "written before this key existed". Absence is not the same as False here.
     last_active = data.get(USAGE_STORE_KEY_LAST_ACTIVE)
     if not isinstance(last_active, bool):
         last_active = None
@@ -226,7 +228,7 @@ async def async_save_usage_data(
 
     With a delay, the write is debounced through Store, coalescing a burst of
     state flips into one disk write. Pass delay=0 when the data must be on disk
-    immediately -- notably when the entity is being removed.
+    immediately -- notably when the entry is being unloaded.
     """
 
     store = _get_usage_store(hass, entry_id)
@@ -260,17 +262,4 @@ async def async_save_usage_data(
         accumulated_seconds,
         last_state,
         delay,
-    )
-
-
-async def async_reset_usage_data(hass, entry_id: str) -> None:
-    """Reset usage tracking data to zero."""
-
-    await async_save_usage_data(
-        hass,
-        entry_id,
-        accumulated_seconds=0.0,
-        last_changed=None,
-        last_state="off",
-        last_active=False,
     )

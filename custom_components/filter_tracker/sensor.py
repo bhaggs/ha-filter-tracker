@@ -15,7 +15,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 import homeassistant.util.dt as dt_util
 
-from .const import CONF_USAGE_SENSOR
 from .base import BaseFilterEntity, FilterEntityMeta
 
 # The "key" of each definition forms the entity's unique_id and is frozen:
@@ -87,14 +86,10 @@ async def async_setup_entry(
 
     # Only tracked filters get a usage sensor; adding or removing one reloads
     # the entry, so this list is rebuilt with the new configuration.
-    usage_sensor = config_entry.data.get(CONF_USAGE_SENSOR)
-    if usage_sensor:
+    if config_entry.runtime_data.usage is not None:
         sensors.append(
             FilterUsageTimeSensor(
-                hass,
-                config_entry,
-                SENSOR_DEFINITIONS["usage_time"],
-                usage_sensor_entity_id=usage_sensor,
+                hass, config_entry, SENSOR_DEFINITIONS["usage_time"]
             )
         )
 
@@ -178,10 +173,10 @@ class FilterTypeSensor(BaseFilterEntity, SensorEntity):
             "manufacturer": self._manufacturer,
         }
 
-        if self._usage_sensor_entity_id:
-            attributes["usage_sensor"] = self._usage_sensor_entity_id
-            attributes["usage_sensor_available"] = self._usage_sensor_available
-            if not self._usage_sensor_available:
+        if self._usage is not None:
+            attributes["usage_sensor"] = self._usage.entity_id
+            attributes["usage_sensor_available"] = self._usage.available
+            if not self._usage.available:
                 attributes["usage_tracking_status"] = "paused - sensor unavailable"
 
         return attributes
@@ -193,21 +188,21 @@ class FilterUsageTimeSensor(BaseFilterEntity, SensorEntity):
     @property
     def native_value(self):
         """Return accumulated usage time in hours."""
-        return round(self.accumulated_usage_hours, 2)
+        return round(self._usage.hours, 2)
 
     @property
     def extra_state_attributes(self):
         """Return usage tracking metadata as attributes."""
         return {
-            "usage_sensor": self.usage_sensor_entity_id,
-            "usage_sensor_available": self.usage_sensor_available,
-            "usage_sensor_state": self._last_usage_sensor_state,
+            "usage_sensor": self._usage.entity_id,
+            "usage_sensor_available": self._usage.available,
+            "usage_sensor_state": self._usage.sensor_state,
             # Whether that state currently counts as running. For a climate
             # entity this is hvac_action, not the mode shown above, so the two
             # legitimately disagree (mode "heat", action "idle" -> not running).
-            "usage_sensor_active": self._last_usage_active,
-            "usage_sensor_last_changed": self._last_usage_changed.isoformat()
-            if self._last_usage_changed
+            "usage_sensor_active": self._usage.active,
+            "usage_sensor_last_changed": self._usage.last_changed.isoformat()
+            if self._usage.last_changed
             else None,
-            "accumulated_seconds": round(self.accumulated_usage_seconds, 2),
+            "accumulated_seconds": round(self._usage.seconds, 2),
         }

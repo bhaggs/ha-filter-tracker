@@ -207,16 +207,17 @@ async def _rename_scenario(hass: HomeAssistant, errors: ErrorLog, *, opted_in: b
     await hass.async_block_till_done()
 
     removals = 0
-    original = base.BaseFilterEntity.async_will_remove_from_hass
+    original = entity.Entity.async_will_remove_from_hass
 
     async def counting(self):
         nonlocal removals
-        removals += 1
+        if isinstance(self, base.BaseFilterEntity):
+            removals += 1
         await original(self)
 
     usage_new = "sensor.furnace_filter_runtime"
     button_new = "button.furnace_filter_changed"
-    with patch.object(base.BaseFilterEntity, "async_will_remove_from_hass", counting):
+    with patch.object(entity.Entity, "async_will_remove_from_hass", counting):
         await rename(hass, usage_old, usage_new)
         await rename(hass, button_old, button_new)
 

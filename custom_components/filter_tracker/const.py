@@ -54,6 +54,7 @@ SERVICE_SET_USAGE_TIME = "set_usage_time"
 ATTR_ENTRY_ID = "entry_id"
 ATTR_DEVICE_ID = "device_id"
 ATTR_REPLACEMENT_DATETIME = "replacement_datetime"
+ATTR_RESET_USAGE = "reset_usage"
 ATTR_USAGE_HOURS = "usage_hours"
 ATTR_ADJUST_HOURS = "adjust_hours"
 

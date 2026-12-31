@@ -61,6 +61,10 @@
         "replacement_datetime": {
           "name": "Replacement date/time",
           "description": "When the filter was replaced. Defaults to now if omitted."
+        },
+        "reset_usage": {
+          "name": "Reset usage hours",
+          "description": "Set the filter's usage hours back to zero. Turn this off when you are only correcting the date."
         }
       }
     },
