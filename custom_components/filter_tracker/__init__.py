@@ -7,7 +7,6 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers import config_validation as cv, device_registry as dr
-from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -18,21 +17,20 @@ from .const import (
     ATTR_DEVICE_ID,
     ATTR_ENTRY_ID,
     ATTR_REPLACEMENT_DATETIME,
+    ATTR_RESET_USAGE,
     ATTR_USAGE_HOURS,
     ATTR_ADJUST_HOURS,
     CONF_USAGE_SENSOR,
     DATA_CALENDAR_OWNER,
     DATA_ENTRIES,
-    get_usage_update_signal,
 )
 from .models import FilterTrackerData
 from .tracker_data import (
     InstallDatetimeUnavailable,
-    async_load_usage_data,
     async_remove_install_store,
     async_remove_usage_store,
-    async_save_usage_data,
 )
+from .usage import UsageDataUnavailable, UsageTracker
 from .utils import async_initialize_install_datetime, async_set_install_datetime
 
 _LOGGER = logging.getLogger(__name__)
@@ -50,6 +48,7 @@ SET_FILTER_REPLACED_SCHEMA = vol.All(
             vol.Exclusive(ATTR_ENTRY_ID, "target"): cv.string,
             vol.Exclusive(ATTR_DEVICE_ID, "target"): cv.string,
             vol.Optional(ATTR_REPLACEMENT_DATETIME): cv.datetime,
+            vol.Optional(ATTR_RESET_USAGE, default=True): cv.boolean,
         }
     ),
     cv.has_at_least_one_key(ATTR_ENTRY_ID, ATTR_DEVICE_ID),
@@ -120,11 +119,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up a Filter Tracker entry."""
     _LOGGER.debug("Setting up filter_tracker entry: %s (%s)", entry.title, entry.entry_id)
 
-    domain_data = _ensure_domain_data(hass)
-    entries = domain_data[DATA_ENTRIES]
-
-    entries[entry.entry_id] = True
-
     # Resolve the install datetime once, here, before any platform is set up.
     # This is the only code path permitted to write a default, so a read failure
     # retries setup instead of silently overwriting the user's real date.
@@ -133,7 +127,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     except InstallDatetimeUnavailable as err:
         raise ConfigEntryNotReady(str(err)) from err
 
-    entry.runtime_data = FilterTrackerData(install_datetime=install_datetime)
+    # Start counting before any platform is set up, so the first state each
+    # entity writes already reflects the stored hours.
+    usage = None
+    if entry.data.get(CONF_USAGE_SENSOR):
+        usage = UsageTracker(hass, entry)
+        try:
+            await usage.async_start()
+        except UsageDataUnavailable as err:
+            raise ConfigEntryNotReady(str(err)) from err
+
+    entry.runtime_data = FilterTrackerData(
+        install_datetime=install_datetime, usage=usage
+    )
+
+    # Marks the filter as loaded, which is what makes it a valid service target.
+    _ensure_domain_data(hass)[DATA_ENTRIES][entry.entry_id] = True
 
     # Standard HA pattern: a config change reloads the entry, rebuilding every
     # entity from the new configuration. This replaces a bespoke dispatcher that
@@ -163,6 +172,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
+        if entry.runtime_data.usage is not None:
+            await entry.runtime_data.usage.async_stop()
+
         # Clean up in-memory data
         domain_data = hass.data.get(DOMAIN, {})
         entries: dict = domain_data.get(DATA_ENTRIES, {})
@@ -238,7 +250,11 @@ def _async_register_services(hass: HomeAssistant) -> None:
 
 
 async def _async_handle_set_filter_replaced(hass: HomeAssistant, call: ServiceCall) -> None:
-    """Record a filter replacement at a given (or current) datetime."""
+    """Record a filter replacement at a given (or current) datetime.
+
+    A new filter has no hours on it, so the usage time restarts too, as it does
+    for the "Filter replaced" button, unless the caller opts out.
+    """
     config_entry = _async_resolve_entry(hass, call)
 
     replacement_dt: datetime | None = call.data.get(ATTR_REPLACEMENT_DATETIME)
@@ -248,24 +264,21 @@ async def _async_handle_set_filter_replaced(hass: HomeAssistant, call: ServiceCa
 
     await async_set_install_datetime(hass, config_entry, effective_dt)
 
+    usage = config_entry.runtime_data.usage
+    if usage is not None and call.data[ATTR_RESET_USAGE]:
+        await usage.async_set_seconds(0)
+
 
 async def _async_handle_set_usage_time(hass: HomeAssistant, call: ServiceCall) -> None:
     """Handle the set_usage_time service call."""
     config_entry = _async_resolve_entry(hass, call)
-    entry_id = config_entry.entry_id
+    usage = config_entry.runtime_data.usage
 
-    if not config_entry.data.get(CONF_USAGE_SENSOR):
+    if usage is None:
         raise HomeAssistantError(
             "Filter does not have a usage sensor configured. "
             "Cannot set usage time for calendar-only filters."
         )
-
-    usage_data = await async_load_usage_data(hass, entry_id) or {
-        "accumulated_seconds": 0.0,
-        "usage_sensor_last_changed": None,
-        "last_sensor_state": "off",
-        "last_active": False,
-    }
 
     usage_hours = call.data.get(ATTR_USAGE_HOURS)
     adjust_hours = call.data.get(ATTR_ADJUST_HOURS)
@@ -273,7 +286,7 @@ async def _async_handle_set_usage_time(hass: HomeAssistant, call: ServiceCall) -
     if usage_hours is not None:
         new_seconds = usage_hours * 3600
     else:
-        new_seconds = usage_data.get("accumulated_seconds", 0.0) + (adjust_hours * 3600)
+        new_seconds = usage.seconds + (adjust_hours * 3600)
 
     if new_seconds < 0:
         _LOGGER.warning(
@@ -282,32 +295,10 @@ async def _async_handle_set_usage_time(hass: HomeAssistant, call: ServiceCall) -
         )
         new_seconds = 0.0
 
-    last_state = usage_data.get("last_sensor_state", "off")
-    last_active = bool(usage_data.get("last_active"))
-    now = dt_util.utcnow()
-
-    # Reset the timestamp so live accumulation restarts from the new total
-    # rather than re-adding the interval already counted into it.
-    await async_save_usage_data(
-        hass,
-        entry_id,
-        accumulated_seconds=new_seconds,
-        last_changed=now,
-        last_state=last_state,
-        last_active=last_active,
-    )
-
-    async_dispatcher_send(
-        hass,
-        get_usage_update_signal(entry_id),
-        {
-            "accumulated_seconds": new_seconds,
-            "usage_sensor_last_changed": now,
-            "last_sensor_state": last_state,
-            "last_active": last_active,
-        },
-    )
+    await usage.async_set_seconds(new_seconds)
 
     _LOGGER.info(
-        "Updated usage time for filter %s: %.2f hours", entry_id, new_seconds / 3600
+        "Updated usage time for filter %s: %.2f hours",
+        config_entry.entry_id,
+        new_seconds / 3600,
     )

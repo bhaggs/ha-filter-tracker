@@ -180,6 +180,8 @@ one.
 
 Notes:
 
+- Counting doesn't depend on the Usage Time sensor itself, so it continues if you
+  disable that entity
 - Accumulation pauses while the tracked entity is `unavailable` or `unknown`
 - Time is **not** counted while Home Assistant is not running: on startup the
   integration reconciles against the entity's real state, because there is no
@@ -221,6 +223,7 @@ Manually set when a filter was replaced.
 - `entry_id` (optional): The config entry ID of the filter
 - `device_id` (optional): The device ID of the filter
 - `replacement_datetime` (optional): When the filter was replaced (defaults to now)
+- `reset_usage` (optional): Whether to set the usage hours back to zero (defaults to `true`, like the **Filter replaced** button). Set it to `false` when you are only correcting the date. Filters without a usage sensor ignore it
 
 Provide either `entry_id` or `device_id`, not both.
 

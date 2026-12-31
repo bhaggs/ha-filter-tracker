@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Renaming a Filter Tracker entity's ID on Home Assistant 2026.11 or newer now
   updates it in place instead of removing and re-adding it. (#21)
+- **`filter_tracker.set_filter_replaced` now also resets the filter's usage
+  hours to zero**, as the "Filter replaced" button does. This affects only
+  filters with a usage sensor. Pass `reset_usage: false` to change the date and
+  keep the hours. (#28)
 
 ### Fixed
 
@@ -31,6 +35,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   saved on shutdown and reload, and every 15 minutes while running. Hours
   already lost cannot be recovered, so check each filter's total and correct it
   with `filter_tracker.set_usage_time` if it looks too low. (#28)
+- Pressing "Filter replaced", or setting the usage time, while the tracked
+  entity is running no longer stops the count until that entity next changes.
+  (#28)
+- `filter_tracker.set_usage_time` with `adjust_hours` now includes the run in
+  progress, which it could previously drop up to 15 minutes of. (#28)
+- Usage hours keep counting when the Usage Time entity is disabled. (#28)
+- A failure to read a filter's stored usage hours at startup is now retried
+  instead of restarting the count from zero.
 
 ## [1.0.1] - 2026-10-20
 
