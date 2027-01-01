@@ -404,8 +404,8 @@ are not backfilled. Give it a day.
 
 ## License
 
-This integration is released under the MIT License.
+Released under the [MIT License](LICENSE). Copyright (c) 2025-2027 Bryan Haggerty.
 
 ## Credits
 
-Developed with AI coding agents under the direction and review of @bhaggs
+Created by Bryan Haggerty. Built with AI coding agents under his direction and review.
