@@ -408,4 +408,4 @@ This integration is released under the MIT License.
 
 ## Credits
 
-Developed by @bhaggs
+Developed with AI coding agents under the direction and review of @bhaggs
