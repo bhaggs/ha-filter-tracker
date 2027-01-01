@@ -408,4 +408,4 @@ Released under the [MIT License](LICENSE). Copyright (c) 2025-2027 Bryan Haggert
 
 ## Credits
 
-Created by Bryan Haggerty. Built with AI coding agents under his direction and review.
+Created by [Bryan Haggerty](https://bryanhaggerty.com). Built with AI coding agents under his direction and review.
